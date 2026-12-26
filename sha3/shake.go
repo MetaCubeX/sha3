@@ -6,8 +6,7 @@ package sha3
 
 import (
 	"bytes"
-	"crypto/internal/fips140"
-	"crypto/internal/fips140deps/byteorder"
+	"encoding/binary"
 	"errors"
 	"math/bits"
 )
@@ -41,7 +40,7 @@ func leftEncode(x uint64) []byte {
 	}
 	// Return n || x with n as a byte and x an n bytes in big-endian order.
 	b := make([]byte, 9)
-	byteorder.BEPutUint64(b[1:], x)
+	binary.BigEndian.PutUint64(b[1:], x)
 	b = b[9-n-1:]
 	b[0] = byte(n)
 	return b
@@ -72,7 +71,6 @@ func (s *SHAKE) Sum(in []byte) []byte { return s.d.Sum(in) }
 func (s *SHAKE) Write(p []byte) (n int, err error) { return s.d.Write(p) }
 
 func (s *SHAKE) Read(out []byte) (n int, err error) {
-	fips140.RecordApproved()
 	// Note that read is not exposed on Digest since SHA-3 does not offer
 	// variable output length. It is only used internally by Sum.
 	return s.d.read(out)

@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:build !purego
+//go:build gc && !purego && go1.28
 
 // SHA-3 (Keccak-f[1600]) for LoongArch LSX, two lanes per register.
 // Column x is stored as:

@@ -5,9 +5,9 @@
 package sha3
 
 import (
-	"crypto/internal/fips140deps/byteorder"
-	"crypto/internal/fips140deps/cpu"
+	"encoding/binary"
 	"math/bits"
+	"runtime"
 	"unsafe"
 )
 
@@ -39,17 +39,26 @@ var rc = [24]uint64{
 	0x8000000080008008,
 }
 
+// Keep this list in sync with Go's encoding/binary/native_endian_big.go.
+const bigEndian = runtime.GOARCH == "armbe" || runtime.GOARCH == "arm64be" ||
+	runtime.GOARCH == "m68k" || runtime.GOARCH == "mips" ||
+	runtime.GOARCH == "mips64" || runtime.GOARCH == "mips64p32" ||
+	runtime.GOARCH == "ppc" || runtime.GOARCH == "ppc64" ||
+	runtime.GOARCH == "s390" || runtime.GOARCH == "s390x" ||
+	runtime.GOARCH == "shbe" || runtime.GOARCH == "sparc" ||
+	runtime.GOARCH == "sparc64"
+
 // keccakF1600Generic applies the Keccak permutation.
 func keccakF1600Generic(da *[200]byte) {
 	var a *[25]uint64
-	if cpu.BigEndian {
+	if bigEndian {
 		a = new([25]uint64)
 		for i := range a {
-			a[i] = byteorder.LEUint64(da[i*8:])
+			a[i] = binary.LittleEndian.Uint64(da[i*8:])
 		}
 		defer func() {
 			for i := range a {
-				byteorder.LEPutUint64(da[i*8:], a[i])
+				binary.LittleEndian.PutUint64(da[i*8:], a[i])
 			}
 		}()
 	} else {

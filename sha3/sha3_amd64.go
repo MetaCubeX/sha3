@@ -2,20 +2,13 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:build !purego
+//go:build gc && !purego
 
 package sha3
 
-import (
-	"crypto/internal/fips140deps/cpu"
-	"crypto/internal/impl"
-)
+import "github.com/metacubex/cpu"
 
-var useAVX2 = cpu.X86HasAVX && cpu.X86HasAVX2
-
-func init() {
-	impl.Register("sha3", "AVX2", &useAVX2)
-}
+var useAVX2 = cpu.X86.HasAVX && cpu.X86.HasAVX2
 
 //go:noescape
 func keccakF1600(a *[200]byte)

@@ -2,14 +2,14 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:build !purego
+//go:build gc && !purego
 
 package sha3
 
 import (
-	"crypto/internal/fips140deps/cpu"
-	"crypto/internal/impl"
 	"runtime"
+
+	"github.com/metacubex/cpu"
 )
 
 // On non-Apple ARM64, using only one of the two SIMD lanes of the SHA-3
@@ -17,13 +17,8 @@ import (
 //
 // Checking GOOS is a bit blunt, as it also excludes Asahi Linux; we might
 // consider checking the MIDR model in the future.
-var useSHA3 = cpu.ARM64HasSHA3 && (runtime.GOOS == "darwin" || runtime.GOOS == "ios")
-var useSHA3x2 = cpu.ARM64HasSHA3
-
-func init() {
-	impl.Register("sha3", "Armv8.2", &useSHA3)
-	impl.Register("sha3", "Armv8.2-x2", &useSHA3x2)
-}
+var useSHA3 = cpu.ARM64.HasSHA3 && (runtime.GOOS == "darwin" || runtime.GOOS == "ios")
+var useSHA3x2 = cpu.ARM64.HasSHA3
 
 //go:noescape
 func keccakF1600x2NEON(a0, a1 *[200]byte)

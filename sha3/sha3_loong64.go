@@ -2,20 +2,13 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:build !purego
+//go:build gc && !purego && go1.28
 
 package sha3
 
-import (
-	"crypto/internal/fips140deps/cpu"
-	"crypto/internal/impl"
-)
+import "github.com/metacubex/cpu"
 
-var useLSX = cpu.LOONG64HasLSX
-
-func init() {
-	impl.Register("sha3", "LSX", &useLSX)
-}
+var useLSX = cpu.Loong64.HasLSX
 
 //go:noescape
 func keccakF1600LSX(a *[200]byte)

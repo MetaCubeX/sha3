@@ -8,31 +8,30 @@ package sha3
 
 import (
 	"crypto"
-	"crypto/internal/fips140/sha3"
-	"crypto/internal/fips140hash"
-	"crypto/subtle"
 	"hash"
+
+	"github.com/metacubex/sha3/sha3"
 )
 
 func init() {
-	crypto.RegisterHash(crypto.SHA3_224, func() hash.Hash { return New224() })
-	crypto.RegisterHash(crypto.SHA3_256, func() hash.Hash { return New256() })
-	crypto.RegisterHash(crypto.SHA3_384, func() hash.Hash { return New384() })
-	crypto.RegisterHash(crypto.SHA3_512, func() hash.Hash { return New512() })
-	fips140hash.RegisterSHA3Unwrap(func(h hash.Hash) (hash.Hash, bool) {
-		s, ok := h.(*SHA3)
-		if !ok {
-			return nil, false
-		}
-		s.init()
-		return &s.s, true
-	})
+	if !crypto.SHA3_224.Available() {
+		crypto.RegisterHash(crypto.SHA3_224, func() hash.Hash { return New224() })
+	}
+	if !crypto.SHA3_256.Available() {
+		crypto.RegisterHash(crypto.SHA3_256, func() hash.Hash { return New256() })
+	}
+	if !crypto.SHA3_384.Available() {
+		crypto.RegisterHash(crypto.SHA3_384, func() hash.Hash { return New384() })
+	}
+	if !crypto.SHA3_512.Available() {
+		crypto.RegisterHash(crypto.SHA3_512, func() hash.Hash { return New512() })
+	}
 }
 
 // Sum224 returns the SHA3-224 hash of data.
 func Sum224(data []byte) [28]byte {
 	var out [28]byte
-	subtle.WithDataIndependentTiming(func() {
+	withDataIndependentTiming(func() {
 		h := sha3.New224()
 		h.Write(data)
 		h.Sum(out[:0])
@@ -43,7 +42,7 @@ func Sum224(data []byte) [28]byte {
 // Sum256 returns the SHA3-256 hash of data.
 func Sum256(data []byte) [32]byte {
 	var out [32]byte
-	subtle.WithDataIndependentTiming(func() {
+	withDataIndependentTiming(func() {
 		h := sha3.New256()
 		h.Write(data)
 		h.Sum(out[:0])
@@ -54,7 +53,7 @@ func Sum256(data []byte) [32]byte {
 // Sum384 returns the SHA3-384 hash of data.
 func Sum384(data []byte) [48]byte {
 	var out [48]byte
-	subtle.WithDataIndependentTiming(func() {
+	withDataIndependentTiming(func() {
 		h := sha3.New384()
 		h.Write(data)
 		h.Sum(out[:0])
@@ -65,7 +64,7 @@ func Sum384(data []byte) [48]byte {
 // Sum512 returns the SHA3-512 hash of data.
 func Sum512(data []byte) [64]byte {
 	var out [64]byte
-	subtle.WithDataIndependentTiming(func() {
+	withDataIndependentTiming(func() {
 		h := sha3.New512()
 		h.Write(data)
 		h.Sum(out[:0])
@@ -87,7 +86,7 @@ func sumSHAKE128(out, data []byte, length int) []byte {
 	} else {
 		out = out[:length]
 	}
-	subtle.WithDataIndependentTiming(func() {
+	withDataIndependentTiming(func() {
 		h := sha3.NewShake128()
 		h.Write(data)
 		h.Read(out)
@@ -109,7 +108,7 @@ func sumSHAKE256(out, data []byte, length int) []byte {
 	} else {
 		out = out[:length]
 	}
-	subtle.WithDataIndependentTiming(func() {
+	withDataIndependentTiming(func() {
 		h := sha3.NewShake256()
 		h.Write(data)
 		h.Read(out)
@@ -152,7 +151,7 @@ func (s *SHA3) init() {
 // Write absorbs more data into the hash's state.
 func (s *SHA3) Write(p []byte) (n int, err error) {
 	s.init()
-	subtle.WithDataIndependentTiming(func() { n, err = s.s.Write(p) })
+	withDataIndependentTiming(func() { n, err = s.s.Write(p) })
 	return
 }
 
@@ -160,7 +159,7 @@ func (s *SHA3) Write(p []byte) (n int, err error) {
 func (s *SHA3) Sum(b []byte) []byte {
 	s.init()
 	var sum []byte
-	subtle.WithDataIndependentTiming(func() { sum = s.s.Sum(b) })
+	withDataIndependentTiming(func() { sum = s.s.Sum(b) })
 	return sum
 }
 
@@ -200,8 +199,8 @@ func (s *SHA3) UnmarshalBinary(data []byte) error {
 	return s.s.UnmarshalBinary(data)
 }
 
-// Clone implements [hash.Cloner].
-func (s *SHA3) Clone() (hash.Cloner, error) {
+// Clone returns a copy of the hash in its current state.
+func (s *SHA3) Clone() (Cloner, error) {
 	r := *s
 	return &r, nil
 }
@@ -251,7 +250,7 @@ func NewCSHAKE256(N, S []byte) *SHAKE {
 // It panics if any output has already been read.
 func (s *SHAKE) Write(p []byte) (n int, err error) {
 	s.init()
-	subtle.WithDataIndependentTiming(func() { n, err = s.s.Write(p) })
+	withDataIndependentTiming(func() { n, err = s.s.Write(p) })
 	return
 }
 
@@ -260,7 +259,7 @@ func (s *SHAKE) Write(p []byte) (n int, err error) {
 // Any call to Write after a call to Read will panic.
 func (s *SHAKE) Read(p []byte) (n int, err error) {
 	s.init()
-	subtle.WithDataIndependentTiming(func() { n, err = s.s.Read(p) })
+	withDataIndependentTiming(func() { n, err = s.s.Read(p) })
 	return
 }
 

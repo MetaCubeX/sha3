@@ -4,11 +4,6 @@
 
 package sha3
 
-import (
-	"crypto/internal/fips140"
-	"slices"
-)
-
 // ReadMulti reads output (like [SHAKE.Read] would) from each element of s into
 // the corresponding element of out. It behaves exactly like
 //
@@ -26,9 +21,11 @@ func ReadMulti(s []*SHAKE, out [][]byte) {
 	if len(s) != len(out) {
 		panic("sha3: ReadMulti: mismatched lengths")
 	}
-	fips140.RecordApproved()
 	for len(s) > 0 {
-		k := min(batchSize, len(s))
+		k := len(s)
+		if k > batchSize {
+			k = batchSize
+		}
 		if k >= 2 && batchable(s[:k]) {
 			readMultiGroup(s[:k], out[:k])
 		} else {
@@ -51,8 +48,10 @@ func batchable(s []*SHAKE) bool {
 		if x == nil {
 			return false
 		}
-		if slices.Contains(s[i+1:], x) {
-			return false
+		for _, y := range s[i+1:] {
+			if x == y {
+				return false
+			}
 		}
 	}
 	// The states must have the same rate, sponge phase, and output offset.

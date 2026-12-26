@@ -6,24 +6,21 @@ package sha3_test
 
 import (
 	"bytes"
-	"crypto/internal/cryptotest"
-	fips140sha3 "crypto/internal/fips140/sha3"
-	. "crypto/sha3"
+	"crypto"
 	"encoding/hex"
 	"fmt"
 	"hash"
 	"io"
 	"math/rand"
-	mathrand "math/rand/v2"
 	"strings"
 	"testing"
+
+	. "github.com/metacubex/sha3"
+	impl "github.com/metacubex/sha3/sha3"
 )
 
 const testString = "brekeccakkeccak koax koax"
 
-// testDigests contains functions returning hash.Hash instances
-// with output-length equal to the KAT length for SHA-3, Keccak
-// and SHAKE instances.
 var testDigests = map[string]func() *SHA3{
 	"SHA3-224":  New224,
 	"SHA3-256":  New256,
@@ -32,8 +29,6 @@ var testDigests = map[string]func() *SHA3{
 	"SHA3-Zero": func() *SHA3 { return &SHA3{} },
 }
 
-// testShakes contains functions that return *sha3.SHAKE instances for
-// with output-length equal to the KAT length.
 var testShakes = map[string]struct {
 	constructor  func(N []byte, S []byte) *SHAKE
 	defAlgoName  string
@@ -48,22 +43,72 @@ var testShakes = map[string]struct {
 }
 
 func TestSHA3Hash(t *testing.T) {
-	cryptotest.TestAllImplementations(t, "sha3", func(t *testing.T) {
-		for name, f := range testDigests {
-			t.Run(name, func(t *testing.T) {
-				cryptotest.TestHash(t, func() hash.Hash { return f() })
-			})
+	msg := []byte("abc")
+	a, b, c, d := Sum224(msg), Sum256(msg), Sum384(msg), Sum512(msg)
+	for _, tc := range []struct {
+		name string
+		id   crypto.Hash
+		sum  []byte
+		want string
+	}{
+		{"SHA3-224", crypto.SHA3_224, a[:], "e642824c3f8cf24ad09234ee7d3c766fc9a3a5168d0c94ad73b46fdf"},
+		{"SHA3-256", crypto.SHA3_256, b[:], "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532"},
+		{"SHA3-384", crypto.SHA3_384, c[:], "ec01498288516fc926459f58e2c6ad8df9b473cb0fc08c2596da7cf0e49be4b298d88cea927ac7f539f1edf228376d25"},
+		{"SHA3-512", crypto.SHA3_512, d[:], "b751850b1a57168a5693cd924b6b096e08f621827444f70d884f5d0240d2712e10e116e9192af3c91a7ec57647e3934057340b4cf408d5a56592f8274eec53f0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !tc.id.Available() || tc.id.Size() != len(tc.sum) {
+				t.Fatal("hash unavailable or wrong size")
+			}
+			if hex.EncodeToString(tc.sum) != tc.want {
+				t.Fatalf("got %x, want %s", tc.sum, tc.want)
+			}
+			h := testDigests[tc.name]()
+			h.Write(msg[:1])
+			clone, err := h.Clone()
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.Write(msg[1:])
+			if got := h.Sum(nil); !bytes.Equal(got, tc.sum) {
+				t.Fatalf("incremental hash: got %x, want %x", got, tc.sum)
+			}
+			if got := h.Sum(nil); !bytes.Equal(got, tc.sum) {
+				t.Fatal("Sum modified the hash state")
+			}
+			h.Reset()
+			clone.Write(msg[1:])
+			if !bytes.Equal(clone.Sum(nil), tc.sum) {
+				t.Fatal("cloned hash mismatch")
+			}
+		})
+	}
+}
+
+func TestSumSHAKE(t *testing.T) {
+	for _, tc := range []struct {
+		sum    func([]byte, int) []byte
+		newXOF func() *SHAKE
+	}{
+		{SumSHAKE128, NewSHAKE128},
+		{SumSHAKE256, NewSHAKE256},
+	} {
+		for _, size := range []int{0, 1, 32, 64, 512} {
+			msg := []byte("abc")
+			h := tc.newXOF()
+			h.Write(msg)
+			want := make([]byte, size)
+			h.Read(want)
+			if !bytes.Equal(tc.sum(msg, size), want) {
+				t.Fatalf("SHAKE output mismatch at length %d", size)
+			}
 		}
-	})
+	}
 }
 
 // TestUnalignedWrite tests that writing data in an arbitrary pattern with
 // small input buffers.
 func TestUnalignedWrite(t *testing.T) {
-	cryptotest.TestAllImplementations(t, "sha3", testUnalignedWrite)
-}
-
-func testUnalignedWrite(t *testing.T) {
 	buf := sequentialBytes(0x10000)
 	for alg, df := range testDigests {
 		d := df()
@@ -120,10 +165,6 @@ func testUnalignedWrite(t *testing.T) {
 
 // TestAppend checks that appending works when reallocation is necessary.
 func TestAppend(t *testing.T) {
-	cryptotest.TestAllImplementations(t, "sha3", testAppend)
-}
-
-func testAppend(t *testing.T) {
 	d := New224()
 
 	for capacity := 2; capacity <= 66; capacity += 64 {
@@ -142,10 +183,6 @@ func testAppend(t *testing.T) {
 
 // TestAppendNoRealloc tests that appending works when no reallocation is necessary.
 func TestAppendNoRealloc(t *testing.T) {
-	cryptotest.TestAllImplementations(t, "sha3", testAppendNoRealloc)
-}
-
-func testAppendNoRealloc(t *testing.T) {
 	buf := make([]byte, 1, 200)
 	d := New224()
 	d.Write([]byte{0xcc})
@@ -159,10 +196,6 @@ func testAppendNoRealloc(t *testing.T) {
 // TestSqueezing checks that squeezing the full output a single time produces
 // the same output as repeatedly squeezing the instance.
 func TestSqueezing(t *testing.T) {
-	cryptotest.TestAllImplementations(t, "sha3", testSqueezing)
-}
-
-func testSqueezing(t *testing.T) {
 	for algo, v := range testShakes {
 		d0 := v.constructor([]byte(v.defAlgoName), []byte(v.defCustomStr))
 		d0.Write([]byte(testString))
@@ -200,10 +233,6 @@ func sequentialBytes(size int) []byte {
 }
 
 func TestReset(t *testing.T) {
-	cryptotest.TestAllImplementations(t, "sha3", testReset)
-}
-
-func testReset(t *testing.T) {
 	out1 := make([]byte, 32)
 	out2 := make([]byte, 32)
 
@@ -227,7 +256,6 @@ func testReset(t *testing.T) {
 var sinkSHA3 byte
 
 func TestAllocations(t *testing.T) {
-	cryptotest.SkipTestAllocations(t)
 	t.Run("New", func(t *testing.T) {
 		if allocs := testing.AllocsPerRun(10, func() {
 			h := New256()
@@ -273,9 +301,9 @@ func TestAllocations(t *testing.T) {
 	t.Run("ReadMulti", func(t *testing.T) {
 		if allocs := testing.AllocsPerRun(10, func() {
 			var seed [34]byte
-			lanes := [4]*fips140sha3.SHAKE{
-				fips140sha3.NewShake128(), fips140sha3.NewShake128(),
-				fips140sha3.NewShake128(), fips140sha3.NewShake128(),
+			lanes := [4]*impl.SHAKE{
+				impl.NewShake128(), impl.NewShake128(),
+				impl.NewShake128(), impl.NewShake128(),
 			}
 			var bufs [4][504]byte
 			var outs [4][]byte
@@ -284,7 +312,7 @@ func TestAllocations(t *testing.T) {
 				lanes[i].Write(seed[:])
 				outs[i] = bufs[i][:]
 			}
-			ReadMulti(lanes[:], outs[:])
+			impl.ReadMulti(lanes[:], outs[:])
 			var tail [168]byte
 			lanes[2].Read(tail[:])
 			sinkSHA3 ^= tail[0]
@@ -338,15 +366,13 @@ func TestCSHAKEAccumulated(t *testing.T) {
 	//    }
 	//    console.log(bytesToHex(acc.xof(32)));
 	//
-	cryptotest.TestAllImplementations(t, "sha3", func(t *testing.T) {
-		t.Run("cSHAKE128", func(t *testing.T) {
-			testCSHAKEAccumulated(t, NewCSHAKE128, (1600-256)/8,
-				"bb14f8657c6ec5403d0b0e2ef3d3393497e9d3b1a9a9e8e6c81dbaa5fd809252")
-		})
-		t.Run("cSHAKE256", func(t *testing.T) {
-			testCSHAKEAccumulated(t, NewCSHAKE256, (1600-512)/8,
-				"0baaf9250c6e25f0c14ea5c7f9bfde54c8a922c8276437db28f3895bdf6eeeef")
-		})
+	t.Run("cSHAKE128", func(t *testing.T) {
+		testCSHAKEAccumulated(t, NewCSHAKE128, (1600-256)/8,
+			"bb14f8657c6ec5403d0b0e2ef3d3393497e9d3b1a9a9e8e6c81dbaa5fd809252")
+	})
+	t.Run("cSHAKE256", func(t *testing.T) {
+		testCSHAKEAccumulated(t, NewCSHAKE256, (1600-512)/8,
+			"0baaf9250c6e25f0c14ea5c7f9bfde54c8a922c8276437db28f3895bdf6eeeef")
 	})
 }
 
@@ -381,10 +407,6 @@ func testCSHAKEAccumulated(t *testing.T, newCSHAKE func(N, S []byte) *SHAKE, rat
 }
 
 func TestCSHAKELargeS(t *testing.T) {
-	cryptotest.TestAllImplementations(t, "sha3", testCSHAKELargeS)
-}
-
-func testCSHAKELargeS(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping test in short mode.")
 	}
@@ -415,19 +437,16 @@ func testCSHAKELargeS(t *testing.T) {
 }
 
 func TestMarshalUnmarshal(t *testing.T) {
-	cryptotest.TestAllImplementations(t, "sha3", func(t *testing.T) {
-		t.Run("SHA3-224", func(t *testing.T) { testMarshalUnmarshal(t, New224()) })
-		t.Run("SHA3-256", func(t *testing.T) { testMarshalUnmarshal(t, New256()) })
-		t.Run("SHA3-384", func(t *testing.T) { testMarshalUnmarshal(t, New384()) })
-		t.Run("SHA3-512", func(t *testing.T) { testMarshalUnmarshal(t, New512()) })
-		t.Run("SHAKE128", func(t *testing.T) { testMarshalUnmarshalSHAKE(t, NewSHAKE128()) })
-		t.Run("SHAKE256", func(t *testing.T) { testMarshalUnmarshalSHAKE(t, NewSHAKE256()) })
-		t.Run("cSHAKE128", func(t *testing.T) { testMarshalUnmarshalSHAKE(t, NewCSHAKE128([]byte("N"), []byte("S"))) })
-		t.Run("cSHAKE256", func(t *testing.T) { testMarshalUnmarshalSHAKE(t, NewCSHAKE256([]byte("N"), []byte("S"))) })
-	})
+	t.Run("SHA3-224", func(t *testing.T) { testMarshalUnmarshal(t, New224()) })
+	t.Run("SHA3-256", func(t *testing.T) { testMarshalUnmarshal(t, New256()) })
+	t.Run("SHA3-384", func(t *testing.T) { testMarshalUnmarshal(t, New384()) })
+	t.Run("SHA3-512", func(t *testing.T) { testMarshalUnmarshal(t, New512()) })
+	t.Run("SHAKE128", func(t *testing.T) { testMarshalUnmarshalSHAKE(t, NewSHAKE128()) })
+	t.Run("SHAKE256", func(t *testing.T) { testMarshalUnmarshalSHAKE(t, NewSHAKE256()) })
+	t.Run("cSHAKE128", func(t *testing.T) { testMarshalUnmarshalSHAKE(t, NewCSHAKE128([]byte("N"), []byte("S"))) })
+	t.Run("cSHAKE256", func(t *testing.T) { testMarshalUnmarshalSHAKE(t, NewCSHAKE256([]byte("N"), []byte("S"))) })
 }
 
-// TODO(filippo): move this to crypto/internal/cryptotest.
 func testMarshalUnmarshal(t *testing.T, h *SHA3) {
 	buf := make([]byte, 200)
 	rand.Read(buf)
@@ -451,7 +470,6 @@ func testMarshalUnmarshal(t *testing.T, h *SHA3) {
 	}
 }
 
-// TODO(filippo): move this to crypto/internal/cryptotest.
 func testMarshalUnmarshalSHAKE(t *testing.T, h *SHAKE) {
 	buf := make([]byte, 200)
 	rand.Read(buf)
@@ -493,15 +511,15 @@ func checkReadMulti(t *testing.T, lanes []readMultiLane) {
 	for i := range data {
 		data[i] = byte(i * 251)
 	}
-	s := make([]*fips140sha3.SHAKE, len(lanes))
-	ref := make([]*fips140sha3.SHAKE, len(lanes))
+	s := make([]*impl.SHAKE, len(lanes))
+	ref := make([]*impl.SHAKE, len(lanes))
 	out := make([][]byte, len(lanes))
 	refOut := make([][]byte, len(lanes))
 	for i, l := range lanes {
 		if l.shake128 {
-			s[i] = fips140sha3.NewShake128()
+			s[i] = impl.NewShake128()
 		} else {
-			s[i] = fips140sha3.NewShake256()
+			s[i] = impl.NewShake256()
 		}
 		s[i].Write(data[:l.absorb])
 		if l.preRead > 0 {
@@ -515,7 +533,7 @@ func checkReadMulti(t *testing.T, lanes []readMultiLane) {
 		for i := range ref {
 			ref[i].Read(refOut[i])
 		}
-		ReadMulti(s, out)
+		impl.ReadMulti(s, out)
 		for i := range lanes {
 			if len(out[i]) != lanes[i].outLen {
 				t.Errorf("round %d, lane %d (%+v): out slice modified", round, i, lanes[i])
@@ -549,16 +567,12 @@ func checkReadMulti(t *testing.T, lanes []readMultiLane) {
 }
 
 func TestReadMultiEquivalence(t *testing.T) {
-	cryptotest.TestAllImplementations(t, "sha3", testReadMultiEquivalence)
-}
-
-func testReadMultiEquivalence(t *testing.T) {
 	// Uniform lockstep groups, the intended fast path.
 	for _, n := range []int{1, 2, 3, 4, 5, 6, 7, 8} {
 		for _, shake128 := range []bool{true, false} {
-			rate := fips140sha3.NewShake256().BlockSize()
+			rate := impl.NewShake256().BlockSize()
 			if shake128 {
-				rate = fips140sha3.NewShake128().BlockSize()
+				rate = impl.NewShake128().BlockSize()
 			}
 			for _, absorb := range []int{0, 1, 33, 34, 66, rate - 1, rate, rate + 7, 3 * rate} {
 				for _, outLen := range []int{0, 1, 24, 128, 3*rate - 1, 3 * rate, 3*rate + 1} {
@@ -590,20 +604,20 @@ func testReadMultiEquivalence(t *testing.T) {
 	})
 
 	// Randomized groups.
-	r := mathrand.New(mathrand.NewPCG(42, 0))
+	r := rand.New(rand.NewSource(42))
 	for i := 0; i < 200; i++ {
-		lanes := make([]readMultiLane, 1+r.IntN(8))
-		uniform := r.IntN(2) == 0
-		l := readMultiLane{r.IntN(2) == 0, r.IntN(300), r.IntN(3) * r.IntN(100), r.IntN(600)}
+		lanes := make([]readMultiLane, 1+r.Intn(8))
+		uniform := r.Intn(2) == 0
+		l := readMultiLane{r.Intn(2) == 0, r.Intn(300), r.Intn(3) * r.Intn(100), r.Intn(600)}
 		for j := range lanes {
 			if uniform && j > 0 {
 				lanes[j] = lanes[0]
-				lanes[j].outLen = r.IntN(600)
+				lanes[j].outLen = r.Intn(600)
 			} else {
-				l.shake128 = r.IntN(2) == 0
-				l.absorb = r.IntN(300)
-				l.preRead = r.IntN(3) * r.IntN(100)
-				l.outLen = r.IntN(600)
+				l.shake128 = r.Intn(2) == 0
+				l.absorb = r.Intn(300)
+				l.preRead = r.Intn(3) * r.Intn(100)
+				l.outLen = r.Intn(600)
 				lanes[j] = l
 			}
 		}
@@ -612,23 +626,23 @@ func testReadMultiEquivalence(t *testing.T) {
 }
 
 func TestReadMultiGroup(t *testing.T) {
-	cryptotest.TestAllImplementations(t, "sha3", testReadMultiGroup)
-}
-
-func testReadMultiGroup(t *testing.T) {
 	// Single lockstep groups of two to four lanes with staggered output
 	// lengths, so lanes drop out of the batch at different points.
 	for _, n := range []int{2, 3, 4} {
 		for _, shake128 := range []bool{true, false} {
-			rate := fips140sha3.NewShake256().BlockSize()
+			rate := impl.NewShake256().BlockSize()
 			if shake128 {
-				rate = fips140sha3.NewShake128().BlockSize()
+				rate = impl.NewShake128().BlockSize()
 			}
 			for _, absorb := range []int{0, 33, 34, 66, rate, rate + 7} {
 				for _, outLen := range []int{0, 1, 128, 3*rate - 1, 3 * rate, 3*rate + 1} {
 					lanes := make([]readMultiLane, n)
 					for i := range lanes {
-						lanes[i] = readMultiLane{shake128, absorb, 0, max(outLen-i*57, 0)}
+						size := outLen - i*57
+						if size < 0 {
+							size = 0
+						}
+						lanes[i] = readMultiLane{shake128, absorb, 0, size}
 					}
 					checkReadMulti(t, lanes)
 				}
@@ -638,10 +652,6 @@ func testReadMultiGroup(t *testing.T) {
 }
 
 func TestReadMultiAliasing(t *testing.T) {
-	cryptotest.TestAllImplementations(t, "sha3", testReadMultiAliasing)
-}
-
-func testReadMultiAliasing(t *testing.T) {
 	// Duplicate states in the same group must behave like sequential reads
 	// from a single continuing stream.
 	for _, dup := range [][]int{
@@ -649,19 +659,19 @@ func testReadMultiAliasing(t *testing.T) {
 		{0, 1, 2, 3, 0, 1}, // duplicate across groups
 		{0, 0, 0, 0},
 	} {
-		states := []*fips140sha3.SHAKE{
-			fips140sha3.NewShake128(), fips140sha3.NewShake128(),
-			fips140sha3.NewShake128(), fips140sha3.NewShake128(),
+		states := []*impl.SHAKE{
+			impl.NewShake128(), impl.NewShake128(),
+			impl.NewShake128(), impl.NewShake128(),
 		}
 		for i, x := range states {
 			x.Write([]byte{byte(i), 0xa5})
 		}
-		refStates := make([]*fips140sha3.SHAKE, len(states))
+		refStates := make([]*impl.SHAKE, len(states))
 		for i, x := range states {
 			refStates[i] = x.Clone()
 		}
-		s := make([]*fips140sha3.SHAKE, len(dup))
-		ref := make([]*fips140sha3.SHAKE, len(dup))
+		s := make([]*impl.SHAKE, len(dup))
+		ref := make([]*impl.SHAKE, len(dup))
 		out := make([][]byte, len(dup))
 		refOut := make([][]byte, len(dup))
 		for i, j := range dup {
@@ -673,7 +683,7 @@ func testReadMultiAliasing(t *testing.T) {
 		for i := range ref {
 			ref[i].Read(refOut[i])
 		}
-		ReadMulti(s, out)
+		impl.ReadMulti(s, out)
 		for i := range dup {
 			if !bytes.Equal(out[i], refOut[i]) {
 				t.Errorf("dup %v, lane %d: output mismatch", dup, i)
@@ -683,25 +693,21 @@ func testReadMultiAliasing(t *testing.T) {
 }
 
 func TestReadMultiKAT(t *testing.T) {
-	cryptotest.TestAllImplementations(t, "sha3", testReadMultiKAT)
-}
-
-func testReadMultiKAT(t *testing.T) {
 	shake128Empty := "7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26"
 	shake256Empty := "46b9dd2b0ba88d13233b3feb743eeb243fcd52ea62b81b82b50c27646ed5762f"
 	for _, tt := range []struct {
-		new  func() *fips140sha3.SHAKE
+		new  func() *impl.SHAKE
 		want string
 	}{
-		{fips140sha3.NewShake128, shake128Empty},
-		{fips140sha3.NewShake256, shake256Empty},
+		{impl.NewShake128, shake128Empty},
+		{impl.NewShake256, shake256Empty},
 	} {
-		s := []*fips140sha3.SHAKE{tt.new(), tt.new(), tt.new(), tt.new()}
+		s := []*impl.SHAKE{tt.new(), tt.new(), tt.new(), tt.new()}
 		out := make([][]byte, len(s))
 		for i := range out {
 			out[i] = make([]byte, 32)
 		}
-		ReadMulti(s, out)
+		impl.ReadMulti(s, out)
 		for i := range out {
 			if got := fmt.Sprintf("%x", out[i]); got != tt.want {
 				t.Errorf("lane %d: got %s, want %s", i, got, tt.want)
@@ -777,30 +783,27 @@ func BenchmarkReadMulti(b *testing.B) {
 	}
 	for _, shape := range shapes {
 		b.Run(shape.name, func(b *testing.B) {
-			s := make([]*fips140sha3.SHAKE, shape.lanes)
+			s := make([]*impl.SHAKE, shape.lanes)
 			out := make([][]byte, shape.lanes)
 			for i := range s {
 				if shape.shake128 {
-					s[i] = fips140sha3.NewShake128()
+					s[i] = impl.NewShake128()
 				} else {
-					s[i] = fips140sha3.NewShake256()
+					s[i] = impl.NewShake256()
 				}
 				out[i] = make([]byte, shape.outLen)
 			}
 			seed := make([]byte, shape.seedLen)
 			b.SetBytes(int64(shape.lanes * shape.outLen))
 			b.ReportAllocs()
-			for b.Loop() {
-				// Reset and reseed in place of constructing fresh states:
-				// calls in a b.Loop body are never inlined, so constructors
-				// would heap-allocate the states here, unlike in the
-				// stack-allocating batch sampling functions.
+			b.ResetTimer()
+			for j := 0; j < b.N; j++ {
 				for i := range s {
 					s[i].Reset()
 					seed[len(seed)-1] = byte(i)
 					s[i].Write(seed)
 				}
-				ReadMulti(s, out)
+				impl.ReadMulti(s, out)
 			}
 		})
 	}

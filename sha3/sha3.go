@@ -11,8 +11,7 @@
 package sha3
 
 import (
-	"crypto/internal/fips140"
-	"crypto/internal/fips140/subtle"
+	"crypto/subtle"
 	"errors"
 )
 
@@ -61,7 +60,7 @@ func (d *Digest) Size() int { return d.outputLen }
 // Reset resets the Digest to its initial state.
 func (d *Digest) Reset() {
 	// Zero the permutation's state.
-	clear(d.a[:])
+	d.a = [1600 / 8]byte{}
 	d.state = spongeAbsorbing
 	d.n = 0
 }
@@ -144,11 +143,6 @@ func (d *Digest) readGeneric(out []byte) (n int, err error) {
 // Sum appends the current hash to b and returns the resulting slice.
 // It does not change the underlying hash state.
 func (d *Digest) Sum(b []byte) []byte {
-	if d.dsbyte == dsbyteKeccak {
-		fips140.RecordNonApproved()
-	} else {
-		fips140.RecordApproved()
-	}
 	return d.sum(b)
 }
 

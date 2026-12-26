@@ -2,14 +2,14 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:build !purego
+//go:build gc && !purego
 
 package sha3
 
 import (
-	"crypto/internal/fips140/subtle"
-	"crypto/internal/fips140deps/cpu"
-	"crypto/internal/impl"
+	"crypto/subtle"
+
+	"github.com/metacubex/cpu"
 )
 
 // This file contains code for using the 'compute intermediate
@@ -19,12 +19,7 @@ import (
 //
 // [z/Architecture Principles of Operation, Fourteen Edition]: https://www.ibm.com/docs/en/module_1678991624569/pdf/SA22-7832-13.pdf
 
-var useSHA3 = cpu.S390XHasSHA3
-
-func init() {
-	// CP Assist for Cryptographic Functions (CPACF)
-	impl.Register("sha3", "CPACF", &useSHA3)
-}
+var useSHA3 = cpu.S390X.HasSHA3
 
 func keccakF1600(a *[200]byte) {
 	keccakF1600Generic(a)
